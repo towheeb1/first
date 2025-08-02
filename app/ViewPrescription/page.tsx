@@ -1,9 +1,8 @@
 'use client'
-
 import { useEffect, useState } from 'react'
 import Link from 'next/link'
 import styles from '../page.module.css'
-import { supabase } from '../../lib/supabaseClient' // ✅ تصحيح المسار
+import { supabase } from '../../lib/supabaseClient'
 
 type Visit = {
   id: number
@@ -47,13 +46,17 @@ export default function ViewPrescription() {
     visitDate: '',
     centerName: '',
   })
+  // ✅ تحديث نوع الرسالة ليشمل 'loading'
+  const [toast, setToast] = useState<{
+    message: string
+    type: 'success' | 'error' | 'loading'
+  } | null>(null)
+  const [loading, setLoading] = useState<boolean>(true) // 📥 حالة تحميل البيانات
 
-  // ✅ حالة للرسالة (Toast)
-  const [toast, setToast] = useState<{ message: string; type: 'success' | 'error' } | null>(null)
-
-  // 📥 تحميل البيانات
+  // 📥 جلب البيانات من قاعدة البيانات
   useEffect(() => {
     const fetchVisits = async () => {
+      setLoading(true)
       const { data, error } = await supabase
         .from('visits')
         .select('*')
@@ -65,20 +68,20 @@ export default function ViewPrescription() {
       } else {
         setVisits(data || [])
       }
+      setLoading(false)
     }
-
     fetchVisits()
   }, [])
 
-  // ✅ دالة عرض الرسالة
-  const showToast = (message: string, type: 'success' | 'error') => {
+  // ✅ دالة عرض الرسالة (Toast)
+  const showToast = (message: string, type: 'success' | 'error' | 'loading') => {
     setToast({ message, type })
-    setTimeout(() => {
-      setToast(null)
-    }, 1000) // ⏱️ تختفي بعد 1 ثانية
+    if (type !== 'loading') {
+      setTimeout(() => setToast(null), 2000)
+    }
   }
 
-  // ✏️ تعديل
+  // ✏️ فتح نموذج التعديل
   const handleEdit = (visit: Visit) => {
     setForm({
       doctorName: visit.doctor_name,
@@ -95,9 +98,12 @@ export default function ViewPrescription() {
     setEditingId(visit.id)
   }
 
-  // 🔄 تحديث
+  // 🔄 تحديث الزيارة
   const handleUpdate = async () => {
     if (!editingId) return
+
+    // ✅ إظهار رسالة "جاري التحديث..."
+    showToast('جاري التحديث...', 'loading')
 
     const { error } = await supabase
       .from('visits')
@@ -117,6 +123,7 @@ export default function ViewPrescription() {
 
     if (error) {
       console.error('خطأ في التحديث:', error)
+      setToast(null) // إزالة رسالة التحميل
       showToast('فشل في التحديث', 'error')
     } else {
       setVisits((prev) =>
@@ -140,16 +147,14 @@ export default function ViewPrescription() {
       )
       setEditingId(null)
       resetForm()
+      setToast(null) // إزالة رسالة التحميل
       showToast('تم التحديث بنجاح!', 'success')
     }
   }
 
-  // 🗑️ حذف
+  // 🗑️ حذف الزيارة
   const handleDelete = async (id: number) => {
-    if (!confirm('هل أنت متأكد من حذف هذه الزيارة؟')) return
-
     const { error } = await supabase.from('visits').delete().eq('id', id)
-
     if (error) {
       console.error('خطأ في الحذف:', error)
       showToast('فشل في الحذف', 'error')
@@ -188,7 +193,7 @@ export default function ViewPrescription() {
   }
 
   // 🏷️ تسمية الحقول
-  function getFieldLabel(key: string): string {
+  const getFieldLabel = (key: string): string => {
     const labels: Record<string, string> = {
       doctorName: 'اسم الطبيب',
       specialty: 'التخصص',
@@ -206,9 +211,16 @@ export default function ViewPrescription() {
 
   return (
     <div className={styles.container}>
-      {/* ✅ رسالة تظهر في الأعلى وتختفي بعد 1 ثانية */}
+      {/* ✅ Toast مع دعم حالة التحميل */}
       {toast && (
-        <div className={`${styles.toast} ${toast.type === 'success' ? styles.success : styles.error}`}>
+        <div
+          className={`${styles.toast}
+            ${toast.type === 'success' ? styles.success : ''}
+            ${toast.type === 'error' ? styles.error : ''}
+            ${toast.type === 'loading' ? styles.loadingToast : ''}
+          `}
+        >
+          {toast.type === 'loading' && '⏳ '}
           {toast.message}
         </div>
       )}
@@ -222,9 +234,7 @@ export default function ViewPrescription() {
           <div className={styles.formGrid}>
             {Object.keys(form).map((key) => (
               <div key={key} className={styles.field}>
-                <label className={styles.label}>
-                  {getFieldLabel(key)}
-                </label>
+                <label className={styles.label}>{getFieldLabel(key)}</label>
                 {key === 'clinicAddress' ? (
                   <textarea
                     name={key}
@@ -263,8 +273,13 @@ export default function ViewPrescription() {
         </div>
       )}
 
-      {/* الجدول */}
-      {visits.length === 0 ? (
+      {/* ✅ مؤشر التحميل */}
+      {loading ? (
+        <div className={styles.loading}>
+          <div className={styles.spinner}></div>
+          <p>جاري تحميل البيانات...</p>
+        </div>
+      ) : visits.length === 0 ? (
         <p className={styles.empty}>لا توجد زيارات مسجلة بعد.</p>
       ) : (
         <div className={styles.tableWrapper}>
@@ -303,18 +318,29 @@ export default function ViewPrescription() {
                   <td className={styles.td}>{v.center_name}</td>
                   <td className={styles.td}>
                     <div className={styles.actions}>
-                      <button
-                        onClick={() => handleEdit(v)}
-                        className={styles.editBtn}
-                      >
-                        ✏️
-                      </button>
-                      <button
-                        onClick={() => handleDelete(v.id)}
-                        className={styles.deleteBtn}
-                      >
-                        🗑️
-                      </button>
+                      {/* زر التعديل مع Tooltip */}
+                      <div className={styles.tooltipWrapper}>
+                        <button
+                          onClick={() => handleEdit(v)}
+                          className={styles.editBtn}
+                          aria-label="تعديل الزيارة"
+                        >
+                          ✏️
+                        </button>
+                        <span className={styles.tooltip}>تعديل</span>
+                      </div>
+
+                      {/* زر الحذف مع Tooltip */}
+                      <div className={styles.tooltipWrapper}>
+                        <button
+                          onClick={() => handleDelete(v.id)}
+                          className={styles.deleteBtn}
+                          aria-label="حذف الزيارة"
+                        >
+                          🗑️
+                        </button>
+                        <span className={styles.tooltip}>حذف</span>
+                      </div>
                     </div>
                   </td>
                 </tr>
