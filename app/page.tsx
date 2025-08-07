@@ -129,7 +129,7 @@ export default function Home() {
           onChange={handleChange}
         />
         <InputField
-          label="فئة الدواء (Class)"
+          label=" (Class)"
           name="className"
           value={visit.className}
           onChange={handleChange}
